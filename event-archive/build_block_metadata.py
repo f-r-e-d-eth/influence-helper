@@ -54,6 +54,8 @@ def main():
     ap.add_argument("--rpc", default="http://127.0.0.1:6061/v0_10")
     ap.add_argument("--chunks", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--resume", action="store_true",
+                    help="Verify and skip previously generated metadata")
     args = ap.parse_args()
     if int(rpc(args.rpc, "starknet_chainId", []), 16) != int(CHAIN_ID, 16):
         raise RuntimeError("REFUSING: RPC is not Starknet Mainnet")
@@ -69,6 +71,54 @@ def main():
         archive = manifest_path.parent / m["archive"]["filename"]
         if sha256(archive) != m["archive"]["sha256"]:
             raise RuntimeError("Archive checksum mismatch: " + str(archive))
+        output = args.out / f"blocks_{m['from_block']}_{m['to_block']}.metadata.json"
+        if output.exists():
+            if not args.resume:
+                raise RuntimeError("Refusing overwrite: " + str(output))
+            md = json.loads(output.read_text())
+            if (md.get("schema") != "influence-block-metadata-v1"
+                or md.get("chain_id") != CHAIN_ID
+                or md.get("from_block") != m["from_block"]
+                or md.get("to_block") != m["to_block"]
+                or md.get("archive_sha256") != m["archive"]["sha256"]):
+                raise RuntimeError("Existing metadata identity mismatch: " + str(output))
+            blocks = md.get("blocks")
+            if not isinstance(blocks, list):
+                raise RuntimeError("Invalid existing metadata: " + str(output))
+            numbers = set()
+            for b in blocks:
+                n = b["block_number"]
+                if (not isinstance(n, int) or isinstance(n, bool)
+                    or not m["from_block"] <= n <= m["to_block"]
+                    or n in numbers
+                    or not isinstance(b.get("timestamp"), int)
+                    or isinstance(b["timestamp"], bool)
+                    or not isinstance(b.get("status"), str)
+                    or not b["status"]
+                    or not isinstance(b.get("block_hash"), str)):
+                    raise RuntimeError("Invalid existing block metadata: " + str(output))
+                int(b["block_hash"], 16)
+                numbers.add(n)
+            archived_blocks = {}
+            archived_events = 0
+            for e in raw_events(archive, m["archive"]["compression"]):
+                n = int(e["block_number"])
+                h = int(e["block_hash"], 16)
+                if not m["from_block"] <= n <= m["to_block"]:
+                    raise RuntimeError("Event outside chunk range")
+                if n in archived_blocks and archived_blocks[n] != h:
+                    raise RuntimeError(f"Conflicting block hashes for block {n}")
+                archived_blocks[n] = h
+                archived_events += 1
+            if archived_events != m["event_count"]:
+                raise RuntimeError("Wrong event count")
+            if set(archived_blocks) != numbers:
+                raise RuntimeError("Missing or extra metadata blocks: " + str(output))
+            for b in blocks:
+                if archived_blocks[b["block_number"]] != int(b["block_hash"], 16):
+                    raise RuntimeError("Metadata block hash mismatch: " + str(output))
+            print(f"SKIP verified metadata: {output.name} ({len(blocks)} blocks)", flush=True)
+            continue
         block_hashes = {}
         events = 0
         for e in raw_events(archive, m["archive"]["compression"]):
