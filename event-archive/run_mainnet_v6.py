@@ -48,16 +48,35 @@ def prepare_chunk(start, end):
 
         staging = temporary / "parsed.jsonl"
 
-        with staging.open("x") as destination:
-            enrich = subprocess.Popen(
+        # An empty archive has no events for the Node.js parser.
+        # The enclosing controller has already verified its SHA-256
+        # and matching block metadata.
+        manifest = json.loads(
+            (CHUNKS / folder_name / "manifest.json").read_text()
+        )
+        if manifest["event_count"] == 0:
+            staging.touch(exist_ok=False)
+            staging.replace(output)
+            print("EMPTY CHUNK VERIFIED: 0 events", flush=True)
+            print("Parsed file:", output, flush=True)
+            return output
+
+        # Stage 1: Enrich events into a temporary file.
+        enriched_file = temporary / "enriched.jsonl"
+
+        with enriched_file.open("xb") as destination:
+            enrichment = subprocess.run(
                 [
                     "python3", str(project / "enrich_mainnet_events.py"),
                     "--chunks", str(temporary),
                     "--metadata", str(METADATA)
                 ],
-                stdout=subprocess.PIPE
+                stdout=destination,
+                check=True
             )
 
+        # Stage 2: Parse from the completed enrichment file.
+        with enriched_file.open("rb") as source, staging.open("x") as destination:
             parser = subprocess.run(
                 [
                     "docker", "run", "--rm", "-i",
@@ -68,19 +87,11 @@ def prepare_chunk(start, end):
                     "influence-server",
                     "/app/prepare_mainnet_import.js"
                 ],
-                stdin=enrich.stdout,
+                stdin=source,
                 stdout=destination,
                 stderr=subprocess.PIPE,
-                text=True
-            )
-
-            enrich.stdout.close()
-            enrich_code = enrich.wait()
-
-        if enrich_code != 0 or parser.returncode != 0:
-            raise RuntimeError(
-                f"Preparation failed: enrichment={enrich_code}, "
-                f"parser={parser.returncode}\n{parser.stderr}"
+                text=True,
+                check=True
             )
 
         import re
@@ -107,13 +118,36 @@ def prepare_chunk(start, end):
 
         records = 0
         with staging.open() as source:
-            for line in source:
-                if line.strip():
+            for line_number, line in enumerate(source, 1):
+                if not line.strip():
+                    raise RuntimeError(
+                        f"Empty JSONL record at line {line_number}"
+                    )
+
+                try:
                     json.loads(line)
-                    records += 1
+                except json.JSONDecodeError as error:
+                    excerpt = line[
+                        max(0, error.pos - 80):error.pos + 80
+                    ]
+                    raise RuntimeError(
+                        f"Malformed JSONL at line {line_number}, "
+                        f"column {error.colno}, "
+                        f"length {len(line)}: "
+                        f"{excerpt!r}"
+                    ) from error
+
+                records += 1
 
         if records != summary["parsed"]:
-            raise RuntimeError("Parsed JSONL record count mismatch")
+            raise RuntimeError(
+                f"Parsed JSONL record count mismatch: "
+                f"expected={summary['parsed']}, actual={records}, "
+                f"raw={summary['total']}, "
+                f"ignored={summary['ignored']}, "
+                f"unhandled={summary['unhandled']}, "
+                f"failed={summary['failed']}"
+            )
 
         staging.replace(output)
         print("PARSING VERIFIED:", summary, flush=True)

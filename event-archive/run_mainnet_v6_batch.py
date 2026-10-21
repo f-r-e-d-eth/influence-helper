@@ -19,8 +19,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    if not 1 <= args.chunks <= 5:
-        parser.error("Pilot batches must contain 1–5 chunks")
+    if not 1 <= args.chunks <= 100:
+        parser.error("Pilot batches must contain 1–100 chunks")
 
     progress = CHECKPOINTS / "replay-progress.json"
     marker = CHECKPOINTS / "replay-in-progress.json"

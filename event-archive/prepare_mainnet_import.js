@@ -74,6 +74,23 @@ async function main(){
   console.error('MAINNET_IMPORT_PREVIEW',JSON.stringify(summary));
   if(summary.total===0||summary.failed)process.exitCode=1;
 }
-main().then(()=>process.exit(process.exitCode||0)).catch(e=>{
-  console.error('IMPORT PREVIEW ERROR',e.stack||e.message);process.exit(1);
+async function shutdown(code) {
+  // Flush all buffered JSONL output before terminating Node.js.
+  await new Promise((resolve, reject) => {
+    process.stdout.once('error', reject);
+    process.stdout.end(resolve);
+  });
+  process.exit(code);
+}
+
+main().then(
+  () => shutdown(process.exitCode || 0)
+).catch(async e => {
+  console.error('IMPORT PREVIEW ERROR', e.stack || e.message);
+  try {
+    await shutdown(1);
+  } catch (flushError) {
+    console.error('STDOUT FLUSH ERROR', flushError);
+    process.exit(1);
+  }
 });
