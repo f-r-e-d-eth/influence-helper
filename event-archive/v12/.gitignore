@@ -1,0 +1,29 @@
+# Runtime data
+v12_data/
+**/artifacts/
+**/scratch/
+
+# Python
+**/.venv/
+**/__pycache__/
+*.pyc
+
+# Compiled executables
+v12-delta/archive-tools/archive-extract
+
+# Temporary and control files
+Stop
+StopOff
+Stop.disabled
+coordinator.lock
+*.tmp
+*.log
+
+# Historical code backups
+*.backup
+*.before-*
+
+# Local secrets and environment settings
+.env
+.env.*
+v12-prototype-v0.4/Archiv/

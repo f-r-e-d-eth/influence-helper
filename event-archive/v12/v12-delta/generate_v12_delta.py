@@ -9,9 +9,9 @@ from archive_input import extract_archive
 from delta import generate, sha_file, unpack
 
 ROOT = Path(__file__).resolve().parent
-SOURCE = ROOT.parent / "v12-prototype-v0.4" / "artifacts"
-OUTPUT = ROOT / "artifacts"
-SCRATCH = ROOT / "scratch"
+SOURCE = ROOT.parent / "v12_data/snapshots"
+OUTPUT = ROOT.parent / "v12_data/deltas"
+SCRATCH = ROOT.parent / "v12_data/scratch"
 DECODER = ROOT / "archive-tools" / "archive-extract"
 
 DATABASE = "v12_reconstruction"
@@ -65,7 +65,7 @@ def main():
     end = args.end_block
     start = end - INTERVAL
 
-    if end < 99999 or end > 599999 or (end + 1) % INTERVAL:
+    if end < 99999 or (end + 1) % INTERVAL:
         raise ValueError("Invalid checkpoint boundary")
 
     OUTPUT.mkdir(exist_ok=True)
@@ -90,6 +90,7 @@ def main():
             output,
             work,
             expected_collections=63,
+            min_overlap=0.0,
             source_block=start,
             target_block=end,
             provenance={

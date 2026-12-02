@@ -1,0 +1,46 @@
+
+{
+  "exceptions": [
+    {
+      "id": "crew-1-initialization",
+      "reason": "Initial Crew events omit actionRound and actionWeight",
+      "event": "ComponentUpdated_Crew",
+      "version": 0,
+      "blockNumber": 219564,
+      "transactionHash": "0x076d5611db05a3e970286ffd75f0a50eb6544e7bf28d1ab6d9746e3b5d60ae6d",
+      "logIndexes": [6, 25],
+      "expected": {
+        "returnValues.actionRound": "NaN",
+        "returnValues.actionWeight": "NaN"
+      },
+      "set": {
+        "returnValues.actionRound": 0,
+        "returnValues.actionWeight": 0
+      }
+    },
+    {
+	  "id": "ship-1-initialization",
+	  "reason": "Initial Ship event omits emergency and transit fields",
+	  "event": "ComponentUpdated_Ship",
+	  "version": 0,
+	  "blockNumber": 219564,
+	  "transactionHash": "0x076d5611db05a3e970286ffd75f0a50eb6544e7bf28d1ab6d9746e3b5d60ae6d",
+	  "logIndexes": [8],
+	  "expected": {
+	    "returnValues.emergencyAt": "NaN",
+	    "returnValues.transitDeparture": "NaN",
+	    "returnValues.transitArrival": "NaN",
+	    "returnValues.transitOrigin": "NaNEntity",
+	    "returnValues.transitDestination": "NaNEntity"
+	  },
+	  "set": {
+	    "returnValues.emergencyAt": 0,
+	    "returnValues.transitDeparture": 0,
+	    "returnValues.transitArrival": 0,
+	    "returnValues.transitOrigin": null,
+	    "returnValues.transitDestination": null
+	  }
+    }
+
+  ]
+}

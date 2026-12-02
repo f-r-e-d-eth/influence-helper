@@ -1,0 +1,36 @@
+
+{
+  "exceptions": [
+    {
+      "id": "crew-v0-historical-batch-300000",
+      "type": "batch",
+      "reason": "Historical Crew v0 events omit actionRound and actionWeight",
+      "event": "ComponentUpdated_Crew",
+      "version": 0,
+      "expectedCount": 3857,
+      "set": {
+        "returnValues.actionRound": 0,
+        "returnValues.actionWeight": 0
+      }
+    },
+
+	{
+	  "id": "ship-v0-historical-batch-300000",
+	  "type": "shipBatch",
+	  "reason": "Early Ship events omit emergency and transit fields",
+	  "event": "ComponentUpdated_Ship",
+	  "version": 0,
+	  "expectedTotal": 1327,
+	  "expectedCount": 1205,
+	  "expectedExtendedCount": 122,
+	  "set": {
+	    "returnValues.emergencyAt": 0,
+	    "returnValues.transitDeparture": 0,
+	    "returnValues.transitArrival": 0,
+	    "returnValues.transitOrigin": null,
+	    "returnValues.transitDestination": null
+	  }
+	}
+
+  ]
+}

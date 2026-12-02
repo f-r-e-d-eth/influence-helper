@@ -1,0 +1,31 @@
+{
+  "exceptions": [
+    {
+      "id": "crew-v0-mixed-format-400000",
+      "type": "batch",
+      "reason": "Historical Crew v0 events transition from short to extended format",
+      "event": "ComponentUpdated_Crew",
+      "version": 0,
+      "expectedCount": 1653,
+      "expectedShortCount": 131,
+      "expectedExtendedCount": 1522,
+      "set": {
+        "returnValues.actionRound": 0,
+        "returnValues.actionWeight": 0
+      }
+    },
+    {
+	  "id": "ship-v0-mixed-format-400000",
+	  "type": "shipMixedBatch",
+	  "reason": "Historical 12-value Ship events omit transitArrival",
+	  "event": "ComponentUpdated_Ship",
+	  "version": 0,
+	  "expectedTotal": 560,
+	  "expectedShortCount": 72,
+	  "expectedExtendedCount": 488,
+	  "set": {
+	    "returnValues.transitArrival": 0
+	  }
+    }
+  ]
+}
