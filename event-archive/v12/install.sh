@@ -89,7 +89,7 @@ fi
 
 # A separate clone must not silently reuse the original worker's bind mounts.
 if docker container inspect "$WORKER" >/dev/null 2>&1; then
-  MOUNT="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/v12/worker.js"}}{{.Source}}{{end}}{{end}}' ${WORKER})"
+  MOUNT="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/v12/worker.js"}}{{.Source}}{{end}}{{end}}' "$WORKER")"
   [[ "$MOUNT" == "$PRODUCER/worker.js" ]] ||
     die "Existing worker binds a different checkout: $MOUNT"
 fi
@@ -158,7 +158,8 @@ if ! docker container inspect "$DELTA_MONGO" >/dev/null 2>&1; then
   docker volume create "$DELTA_VOLUME" >/dev/null
   docker run -d --name "$DELTA_MONGO" --restart unless-stopped \
     --network "$NETWORK" -p 127.0.0.1:${DELTA_PORT}:27017 \
-    -v "$DELTA_VOLUME:/data/db" mongo:7
+    -v "$DELTA_VOLUME:/data/db" mongo:7 \
+    mongod --wiredTigerCacheSizeGB "$DELTA_MONGO_CACHE_GB"
 else
   PORT="$(docker inspect -f '{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostIp}}:{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostPort}}' "$DELTA_MONGO" 2>/dev/null || true)"
   [[ "$PORT" == "127.0.0.1:${DELTA_PORT}" ]] || die "Existing delta Mongo has wrong host port"
@@ -179,12 +180,18 @@ DELTA_COUNT="$(docker exec "$DELTA_MONGO" mongosh --quiet --eval 'print(db.getSi
 [[ "$DELTA_COUNT" == 0 ]] || die "Disposable database became nonempty; restore aborted"
 say "Restoring V12 checkpoint $END..."
 docker exec -i "$MONGO" mongorestore --archive --gzip \
-  --nsInclude="${DB}.*" < "$ARCHIVE"
+  --nsInclude="${DB}.*" \
+  --numParallelCollections="$RESTORE_PARALLEL_COLLECTIONS" \
+  --numInsertionWorkersPerCollection="$RESTORE_INSERTION_WORKERS" \
+  < "$ARCHIVE"
 COLLECTIONS="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
 [[ "$COLLECTIONS" =~ ^[0-9]+$ && "$COLLECTIONS" -gt 0 ]] || die "Restore appears empty"
 say "Seeding disposable delta verifier at block $END..."
 docker exec -i "$DELTA_MONGO" mongorestore --archive --gzip \
-  --nsFrom="${DB}.*" --nsTo="${DISPOSABLE_DB}.*" < "$ARCHIVE"
+  --nsFrom="${DB}.*" --nsTo="${DISPOSABLE_DB}.*" \
+  --numParallelCollections="$RESTORE_PARALLEL_COLLECTIONS" \
+  --numInsertionWorkersPerCollection="$RESTORE_INSERTION_WORKERS" \
+  < "$ARCHIVE"
 DISPOSABLE_COUNT="$(docker exec "$DELTA_MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_disposable_regeneration").getCollectionNames().length)' | tail -n 1)"
 [[ "$DISPOSABLE_COUNT" == "$COLLECTIONS" ]] ||
   die "Disposable baseline collection count mismatch; restore incomplete"
