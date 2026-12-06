@@ -10,7 +10,10 @@ import tempfile
 import time
 from pathlib import Path
 
+from settings import load_settings
+
 ROOT = Path(__file__).resolve().parent
+SETTINGS = load_settings()
 STOP_FILE = ROOT / "Stop"
 PRODUCER = ROOT / "v12-prototype-v0.4"
 DELTA = ROOT / "v12-delta"
@@ -24,7 +27,7 @@ def progress():
     record = json.loads(
         (ROOT / "v12_data/snapshots/progress.json").read_text()
     )
-    if record["database"] != "v12_reconstruction":
+    if record["database"] != SETTINGS["database"]:
         raise RuntimeError("Unexpected producer database")
     return record["last_completed"]
 
@@ -56,8 +59,8 @@ def build_delta(end):
         [
             str(PYTHON), "delta.py",
             "--scratch", "../v12_data/scratch", "apply",
-            "--uri", "mongodb://127.0.0.1:27019",
-            "--database", "v12_disposable_regeneration",
+            "--uri", f"mongodb://127.0.0.1:{SETTINGS['delta_port']}",
+            "--database", SETTINGS["disposable_database"],
             "--package", f"../v12_data/deltas/v12-delta-{start}-{end}.tar.gz",
             "--journal", f"../v12_data/verification/apply-{end}.json",
             "--allow-disposable-writes"
