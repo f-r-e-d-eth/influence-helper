@@ -10,5 +10,9 @@
   "juno_container": "influence-juno-mainnet",
   "influence_image": "influence-server:latest",
   "database": "v12_reconstruction",
-  "disposable_database": "v12_disposable_regeneration"
+  "disposable_database": "v12_disposable_regeneration",
+  "mongo_cache_gb": 1,
+  "delta_mongo_cache_gb": 1,
+  "restore_parallel_collections": 1,
+  "restore_insertion_workers": 1
 }
