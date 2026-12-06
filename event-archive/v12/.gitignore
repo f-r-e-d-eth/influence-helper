@@ -27,3 +27,6 @@ coordinator.lock
 .env
 .env.*
 v12-prototype-v0.4/Archiv/
+
+# Per-installation configuration override
+settings.local.json
