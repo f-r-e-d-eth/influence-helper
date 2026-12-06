@@ -78,3 +78,19 @@ the last checkpoint again on resume.
   provide the proposed database-only mode or arbitrary checkpoint intervals.
 - Do not delete the original working instance or external backup until the
   isolated installation and subsequent verification have passed.
+
+## MongoDB memory and restore settings
+
+Both JSON examples configure `mongo_cache_gb: 1` and
+`delta_mongo_cache_gb: 1`, along with one parallel collection and one
+insertion worker per collection. These were chosen after a low-memory host
+suffered an interrupted restore with the default MongoDB cache.
+Cache limits apply **only when a MongoDB container is created**; changing the
+JSON does not mutate or recreate an existing container. The installer will
+never delete or reset a volume to apply cache changes.
+
+If a restore was interrupted, the installer refuses to overwrite a partially
+restored database. Preserve the completed main V12 test database and repair
+only the disposable test database; do not rerun the full installer against
+nonempty databases. The restored checkpoint and verified journal need to be
+placed in the local snapshot/verification directories before a resume.
