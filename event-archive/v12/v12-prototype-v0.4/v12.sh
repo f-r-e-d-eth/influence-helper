@@ -4,7 +4,8 @@ set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Deployment-specific Docker names come from settings.json.
-eval "$(python3 "$ROOT/../settings.py" shell)"
+CONFIG_VARS="$(python3 "$ROOT/../settings.py" shell)" || exit 1
+eval "$CONFIG_VARS"
 OUT="$ROOT/../v12_data/snapshots"
 END="${V12_END:-99999}" # first test; set V12_END=599999 for all six intervals
 
