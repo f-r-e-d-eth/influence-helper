@@ -41,7 +41,7 @@ def load_settings():
         raise ValueError("Docker container names must be distinct")
     if settings["mongo_container"] == settings["delta_mongo_container"] or settings["mongo_volume"] == settings["delta_mongo_volume"]:
         raise ValueError("MongoDB volumes must be distinct")
-    if not all(settings[k].startswith("influence-v12-") for k in names):
+    if not all(name.startswith("influence-v12-") for name in names):
         raise ValueError("V12 container names must begin with influence-v12-")
     if not settings["mongo_volume"].startswith("influence-v12-") or not settings["delta_mongo_volume"].startswith("influence-v12-"):
         raise ValueError("V12 volumes must begin with influence-v12-")
