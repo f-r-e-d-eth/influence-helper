@@ -1,0 +1,14 @@
+{
+  "network": "influence-v12-net",
+  "mongo_container": "influence-v12-mongo",
+  "mongo_volume": "influence-v12-mongo-data",
+  "worker_container": "influence-v12-worker",
+  "redis_container": "influence-v12-redis",
+  "delta_mongo_container": "influence-v12-delta-mongo",
+  "delta_mongo_volume": "influence-v12-delta-mongo-data",
+  "delta_port": 27019,
+  "juno_container": "influence-juno-mainnet",
+  "influence_image": "influence-server:latest",
+  "database": "v12_reconstruction",
+  "disposable_database": "v12_disposable_regeneration"
+}
