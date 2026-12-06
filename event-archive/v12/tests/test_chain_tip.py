@@ -53,7 +53,7 @@ class ChainTipTests(unittest.TestCase):
 
     def test_rpc_response_parsing(self):
         with patch.object(chain_tip.subprocess, "run") as run:
-            run.return_value.stdout = "19085458\\n"
+            run.return_value.stdout = "19085458\n"
             self.assertEqual(chain_tip.latest_juno_block("influence-juno-mainnet", "influence-server:latest"), 19085458)
             command = run.call_args.args[0]
             self.assertIn("container:influence-juno-mainnet", command)
