@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-CONFIG = ROOT / "settings.json"
+CONFIG = ROOT / "settings.local.json" if (ROOT / "settings.local.json").is_file() else ROOT / "settings.json"
 KEYS = {
     "network": "NETWORK",
     "mongo_container": "MONGO",
