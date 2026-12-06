@@ -46,6 +46,7 @@ setup() {
     # Don't silently reuse a potentially differently configured worker.
     say "Existing worker $WORKER found; verifying its essential configuration"
     docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$WORKER" | grep -Fxq "MONGO_URL=mongodb://$MONGO:27017/$DB" || fail 'Existing worker has a different MongoDB URL; inspect before proceeding'
+    docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$WORKER" | grep -Fxq "REDIS_URL=redis://$REDIS:6379" || fail 'Existing worker has a different Redis URL; inspect before proceeding'
     docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$WORKER" | grep -Fxq 'NODE_CONFIG_ENV=production' || fail 'Existing worker is not on production config'
     docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$WORKER" | grep -Fxq "STARKNET_RPC_PROVIDER=http://$JUNO:6060" || fail 'Existing worker has a different RPC URL'
     docker inspect -f '{{range .Mounts}}{{if eq .Destination "/v12/worker.js"}}{{.Source}}{{end}}{{end}}' "$WORKER" | grep -Fxq "$ROOT/worker.js" || fail 'Existing worker mounts another worker.js'
