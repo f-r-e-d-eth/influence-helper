@@ -93,10 +93,10 @@ if docker container inspect "$WORKER" >/dev/null 2>&1; then
     die "Existing worker binds a different checkout: $MOUNT"
 fi
 if docker container inspect "$MONGO" >/dev/null 2>&1; then
-  VOL="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/db"}}{{.Name}}{{end}}{{end}}' ${MONGO})"
+  VOL="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/db"}}{{.Name}}{{end}}{{end}}' "$MONGO")"
   [[ "$VOL" == "$VOLUME" ]] || die "Unexpected Mongo volume"
   if [[ -n "$BACKUP" ]]; then
-    [[ "$(docker inspect -f '{{.State.Running}}' ${MONGO})" == true ]] ||
+    [[ "$(docker inspect -f '{{.State.Running}}' "$MONGO")" == true ]] ||
       die "Existing V12 MongoDB is stopped; cannot confirm emptiness"
     COUNT="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
     [[ "$COUNT" == 0 ]] || die "Existing database has $COUNT collections; refusing overwrite"
@@ -134,7 +134,7 @@ if ! docker container inspect "$REDIS" >/dev/null 2>&1; then
   docker run -d --name "$REDIS" --restart unless-stopped \
     --network "$NETWORK" redis:7.2-alpine
 else
-  [[ "$(docker inspect -f '{{.State.Running}}' ${REDIS})" == true ]] ||
+  [[ "$(docker inspect -f '{{.State.Running}}' "$REDIS")" == true ]] ||
     docker start "$REDIS"
   docker network inspect "$NETWORK" -f '{{range .Containers}}{{println .Name}}{{end}}' |
     grep -Fxq "$REDIS" || die "Existing Redis not on V12 network"
@@ -142,14 +142,14 @@ fi
 
 # The delta verifier expects a dedicated Mongo endpoint on localhost:27019.
 if ! docker container inspect "$DELTA_MONGO" >/dev/null 2>&1; then
-  docker volume create ${DELTA_MONGO}-data >/dev/null
+  docker volume create "$DELTA_VOLUME" >/dev/null
   docker run -d --name "$DELTA_MONGO" --restart unless-stopped \
-    --network ${NETWORK} -p 127.0.0.1:${DELTA_PORT}:27017 \
-    -v ${DELTA_MONGO}-data:/data/db mongo:7
+    --network "$NETWORK" -p 127.0.0.1:${DELTA_PORT}:27017 \
+    -v "$DELTA_VOLUME:/data/db" mongo:7
 else
-  PORT="$(docker inspect -f '{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostIp}}:{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostPort}}' ${DELTA_MONGO} 2>/dev/null || true)"
+  PORT="$(docker inspect -f '{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostIp}}:{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostPort}}' "$DELTA_MONGO" 2>/dev/null || true)"
   [[ "$PORT" == "127.0.0.1:${DELTA_PORT}" ]] || die "Existing delta Mongo has wrong host port"
-  [[ "$(docker inspect -f '{{.State.Running}}' ${DELTA_MONGO})" == true ]] ||
+  [[ "$(docker inspect -f '{{.State.Running}}' "$DELTA_MONGO")" == true ]] ||
     docker start "$DELTA_MONGO"
 fi
 
@@ -163,7 +163,7 @@ fi
 COUNT="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
 [[ "$COUNT" == 0 ]] || die "V12 database became nonempty; restore aborted"
 say "Restoring V12 checkpoint $END..."
-docker exec -i ${MONGO} mongorestore --archive --gzip \
+docker exec -i "$MONGO" mongorestore --archive --gzip \
   --nsInclude='${DB}.*' < "$ARCHIVE"
 COLLECTIONS="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
 [[ "$COLLECTIONS" =~ ^[0-9]+$ && "$COLLECTIONS" -gt 0 ]] || die "Restore appears empty"
