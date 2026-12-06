@@ -72,3 +72,38 @@ MongoDB volumes and snapshot/journal are gone. Continuous processing must be
 tested with a separate restored, isolated installation first. Systemd
 integration and automated recovery from partial delta verification failures
 are future milestones. Fixed checkpoint mode remains available.
+
+## Milestone 3: read-only recovery assessment
+
+After an interrupted run, **do not launch follow automatically**. Inspect the
+producer progress, target snapshot metadata, delta package, and verification
+journals first:
+
+```bash
+cd /home/iu/Influence-Mainnet/influence-helper-test/event-archive/v12
+python3 -u coordinator.py --recovery-check --simulate-recovery ready
+python3 -u coordinator.py --recovery-check --simulate-recovery snapshot
+python3 -u coordinator.py --recovery-check --simulate-recovery delta-failed
+python3 -u coordinator.py --recovery-check --simulate-recovery inconsistent
+```
+
+These simulations do not require `v12_data`. Use
+`python3 -u coordinator.py --recovery-check` on an installed instance
+to inspect local evidence; or `python3 recovery_check.py --json` for JSON.
+
+- `READY`: producer progress matches the latest locally verified journal.
+- `SNAPSHOT_READY`: a candidate snapshot exists, but its delta is not verified.
+- `DELTA_REVIEW`: a delta package exists without confirmed verification;
+  the disposable verifier database may have been partly modified.
+- `INCOMPLETE_OR_MISSING_SNAPSHOT`: producer progress has advanced but the
+  expected candidate archive/metadata is absent.
+- `MULTIPLE_UNVERIFIED` / `INCONSISTENT`: require manual investigation.
+- `NOT_INSTALLED`: no producer progress record.
+
+This is **not** an automatic repair tool. No filesystem marker can establish
+the live MongoDB state or prove every journal in a contiguous history; the
+tool therefore never declares automatic resume safe in real-file mode. It
+does not hash complete snapshot archives (that would require additional I/O).
+
+For safety, resolve an interrupted snapshot/delta verification manually
+before enabling unattended recovery.
