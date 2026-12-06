@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from settings import load_settings
+from chain_tip import latest_juno_block, last_verified, readiness
 
 ROOT = Path(__file__).resolve().parent
 SETTINGS = load_settings()
@@ -93,16 +94,14 @@ def cleanup_snapshot(end):
         snapshot.unlink()
         print(f"SNAPSHOT REMOVED: {snapshot.name}", flush=True)
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("end", type=int)
-    args = parser.parse_args()
+def run_to(endpoint):
+    """Existing fixed-endpoint reconstruction, unchanged for --follow reuse."""
     if STOP_FILE.is_file():
         print("STOP FILE PRESENT: Nothing started", flush=True)
         return
     current = progress()
 
-    if args.end <= current or (args.end + 1) % INTERVAL:
+    if endpoint <= current or (endpoint + 1) % INTERVAL:
         raise ValueError("Invalid endpoint")
 
     if current != -1:
@@ -120,7 +119,7 @@ def main():
 
         env = os.environ.copy()
         env["V12_GATE_FILE"] = str(gate)
-        env["V12_END"] = str(args.end)
+        env["V12_END"] = str(endpoint)
 
         producer = subprocess.Popen(
             ["taskset", "-c", "0-5,12-17", "./v12.sh", "resume"],
@@ -131,7 +130,7 @@ def main():
 
         try:
             for end in range(
-                current + INTERVAL, args.end + 1, INTERVAL
+                current + INTERVAL, endpoint + 1, INTERVAL
             ):
                 while progress() < end:
                     if producer.poll() is not None:
@@ -146,7 +145,7 @@ def main():
                 if stop_requested:
                     print("STOP REQUESTED: Finishing checkpoint", flush=True)
                     permit(gate, "STOP")
-                elif end < args.end:
+                elif end < endpoint:
                     permit(gate, end + INTERVAL)
 
                 build_delta(end)
@@ -167,6 +166,96 @@ def main():
             producer.wait()
 
     print("COORDINATED RUN COMPLETE", flush=True)
+
+
+
+def follow(poll_seconds=60, confirmation_blocks=100, check_only=False,
+           simulated_last=None, simulated_latest=None):
+    """Process only verified, confirmed checkpoint intervals, one at a time."""
+    if not 1 <= poll_seconds <= 3600:
+        raise ValueError("poll_seconds must be between 1 and 3600")
+    # Validate confirmation margin even for a run that begins while waiting.
+    readiness(-1, 0, confirmation_blocks)
+
+    if not check_only and (simulated_last is not None or simulated_latest is not None):
+        raise ValueError("Simulated values are permitted only with --check")
+    if STOP_FILE.is_file():
+        print("STOP FILE PRESENT: Nothing started", flush=True)
+        return
+
+    while True:
+        if STOP_FILE.is_file():
+            print("FOLLOW STOPPED: Stop file detected while waiting", flush=True)
+            return
+        current = last_verified() if simulated_last is None else simulated_last
+        try:
+            latest = (latest_juno_block(SETTINGS["juno_container"],
+                                       SETTINGS["influence_image"])
+                      if simulated_latest is None else simulated_latest)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+            if check_only:
+                raise
+            print(f"JUNO RPC UNAVAILABLE: {exc}; retrying in {poll_seconds}s", flush=True)
+            wait_for_stop(poll_seconds)
+            continue
+
+        status = readiness(current, latest, confirmation_blocks)
+        print(f"FOLLOW {status['status']}: verified={current}, "
+              f"Juno={latest}, next={status['next_end']}, "
+              f"required={status['required_juno_block']}", flush=True)
+
+        if check_only:
+            return status
+        if status["status"] == "READY":
+            # Use existing checkpoint and delta verification path. It must
+            # succeed completely before another checkpoint is considered.
+            check_disk()
+            run_to(status["next_end"])
+            if STOP_FILE.is_file():
+                return
+        else:
+            wait_for_stop(poll_seconds)
+
+
+def wait_for_stop(seconds):
+    """Sleep in short intervals so Stop is respected while idle."""
+    deadline = time.monotonic() + seconds
+    while not STOP_FILE.is_file():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(2, remaining))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="V12 checkpoint coordinator")
+    parser.add_argument("end", nargs="?", type=int,
+                        help="Fixed last checkpoint (preserves original behavior)")
+    parser.add_argument("--follow", action="store_true",
+                        help="Poll Juno and process available 100k checkpoints")
+    parser.add_argument("--check", action="store_true",
+                        help="One read-only follow decision, no reconstruction")
+    parser.add_argument("--poll-seconds", type=int, default=60)
+    parser.add_argument("--confirmation-blocks", type=int, default=100)
+    parser.add_argument("--last-verified", type=int,
+                        help="Read-only simulation override, requires --check")
+    parser.add_argument("--simulate-latest", type=int,
+                        help="Read-only simulated chain tip, requires --check")
+    args = parser.parse_args()
+
+    if args.follow:
+        if args.end is not None:
+            parser.error("Do not provide a fixed endpoint with --follow")
+        if not args.check and (args.last_verified is not None or
+                               args.simulate_latest is not None):
+            parser.error("Simulation overrides require --check")
+        follow(args.poll_seconds, args.confirmation_blocks, args.check,
+               args.last_verified, args.simulate_latest)
+    else:
+        if args.end is None or args.check or args.last_verified is not None or (
+                args.simulate_latest is not None):
+            parser.error("Provide an endpoint or use --follow --check")
+        run_to(args.end)
 
 
 if __name__ == "__main__":
