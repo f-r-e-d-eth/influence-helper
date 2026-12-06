@@ -40,6 +40,16 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.load(d)
 
+    def test_invalid_cache_rejected(self):
+        d = dict(self.base, mongo_cache_gb=0)
+        with self.assertRaises(ValueError):
+            self.load(d)
+
+    def test_invalid_restore_workers_rejected(self):
+        d = dict(self.base, restore_parallel_collections=0)
+        with self.assertRaises(ValueError):
+            self.load(d)
+
     def test_invalid_port_rejected(self):
         d = dict(self.base, delta_port=27019.5)
         with self.assertRaises(ValueError):
