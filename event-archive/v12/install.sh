@@ -104,7 +104,9 @@ if ! docker image inspect influence-server:latest >/dev/null 2>&1; then
   [[ -n "$BACKUP" && -f "$BACKUP/influence-server-v12.tar" &&
     -f "$BACKUP/influence-server-v12.tar.sha256" ]] ||
     die "Influence image missing. Supply backed-up Docker image and checksum."
-  (cd "$BACKUP" && sha256sum -c influence-server-v12.tar.sha256) ||
+  IMAGE_SHA="$(awk 'NR==1 {print $1}' "$BACKUP/influence-server-v12.tar.sha256")"
+  [[ "$IMAGE_SHA" =~ ^[0-9a-f]{64}$ ]] || die "Invalid Docker image checksum file"
+  [[ "$(sha256sum "$BACKUP/influence-server-v12.tar" | cut -d' ' -f1)" == "$IMAGE_SHA" ]] ||
     die "Docker image archive failed checksum"
 fi
 
