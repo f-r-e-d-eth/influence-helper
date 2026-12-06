@@ -1,6 +1,12 @@
-# Influence V12 installer (experimental)
+# Influence V12 installation (experimental)
 
-Run from the V12 folder after cloning the `feature/v12-cleanup` branch:
+The V12 installation uses **one installer** and a validated JSON configuration.
+
+## Production defaults
+
+`settings.json` contains the production Docker names and port (27019).
+The installer reads `settings.local.json` **if present**, overriding the entire
+default configuration. This local file is Git-ignored.
 
 ```bash
 cd /home/iu/Influence-Mainnet/influence-helper/event-archive/v12
@@ -8,40 +14,67 @@ bash install.sh --check
 bash install.sh
 ```
 
-With a **new, empty** V12 database and a verified backup directory containing
-`v12-block-<end>.archive.gz`, the matching `.json`, `progress.json`,
-and `apply-<end>.json`:
+With a database backup:
 
 ```bash
 bash install.sh --check /mnt/external/Influence-Mainnet
 bash install.sh /mnt/external/Influence-Mainnet
 ```
 
-The installer validates the archive checksum before restoration, installs the
-Python requirements, compiles the Go decoder, prepares the V12 infrastructure,
-and restores checkpoint metadata. It can load `influence-server-v12.tar`
-if the image is missing and its checksum file is available.
+The backup folder must contain `progress.json`, the matching V12
+`v12-block-<end>.json` and `.archive.gz`, and `apply-<end>.json`.
+The installer verifies the archive checksum, restores the source database
+**and seeds the disposable delta verifier database** at the same checkpoint,
+then saves checkpoint metadata locally. It will refuse nonempty databases and
+existing checkpoint files; it never drops data.
 
-**Prerequisites:** Docker, Python 3 with venv support, Go, taskset, sufficient
-disk space, and an existing running archive Juno container named
-`influence-juno-mainnet`. The Influence server Docker image is not built from
-upstream source by this installer. Existing containers must be compatible.
+## Isolated test deployment on the same host
 
-**Safety:** It never drops an existing MongoDB database and refuses to restore
-if the V12 database or the local snapshot directory is nonempty. It also refuses
-to reuse a V12 worker whose bind mount points at another Git checkout. Do not
-remove existing V12 containers or volumes to bypass these safeguards.
+Use the **test clone**, not the existing production V12 checkout:
 
-**After installation:** `python3 -u coordinator.py 18099999` resumes a restored
-checkpoint at block 17,999,999 (provided archive Juno contains the next range).
-On resume, the controller re-imports its last checkpoint from the local snapshot
-as part of its established recovery behavior.
+```bash
+cd /home/iu/Influence-Mainnet/influence-helper-test/event-archive/v12
+cp settings.test.example.json settings.local.json
+python3 settings.py shell
+bash install.sh --check /mnt/external/Influence-Mainnet
+bash install.sh /mnt/external/Influence-Mainnet
+```
 
-**Limitations:** This first installer version has not yet been run end-to-end
-on a fresh host. Verify Docker services and the delta verification MongoDB
-before treating the installation as production-ready. An existing host with a
-working V12 database is **not** a valid target for restore testing; use a
-separate test environment.
+The test configuration creates separate V12 MongoDB/Redis/worker containers,
+MongoDB volumes and network, using localhost port **27029** for delta verification.
+Both instances can use the existing read-only archive Juno container and the
+same verified Influence server image. The **database name stays
+`v12_reconstruction` inside each separate MongoDB instance** to keep existing
+archive metadata and delta packages compatible. Do not configure conflicting
+container names, volumes or ports.
 
-A new database from block zero still requires the separate, explicitly
-confirmed `v12-prototype-v0.4/v12.sh rebuild` command.
+**Prerequisites:** Docker daemon access; Python 3 with `venv`; Go; `taskset`;
+a running archive Juno container named `influence-juno-mainnet`; sufficient
+disk space; and a compatible `influence-server:latest` image. If the image is
+absent, the installer can load `influence-server-v12.tar` and its saved checksum
+from the backup directory. It does not build the Influence server from source.
+
+## Starting or resuming
+
+For an already-restored block 17,999,999:
+
+```bash
+python3 -u coordinator.py 18099999
+```
+
+For reconstruction from zero, the separate `v12-prototype-v0.4/v12.sh rebuild`
+command still requires `RESET V12` confirmation. The installer does not start
+historical replay automatically. Existing controller recovery logic restores
+the last checkpoint again on resume.
+
+## Important limits
+
+- This code has **not yet passed an end-to-end isolated installer test**.
+- Its snapshot restore is intentionally one-time: if a restore is interrupted,
+  inspect or dispose of *only the isolated test volumes* before retrying.
+- The coordinator's delta verification retains the established 100,000-block
+  interval and currently only supports the original V12 database names.
+- The configuration changes resource names and endpoints; it does not yet
+  provide the proposed database-only mode or arbitrary checkpoint intervals.
+- Do not delete the original working instance or external backup until the
+  isolated installation and subsequent verification have passed.
