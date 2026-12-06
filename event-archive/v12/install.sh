@@ -8,7 +8,8 @@ DELTA="$ROOT/v12-delta"
 OUT="$ROOT/v12_data/snapshots"
 VERIFY="$ROOT/v12_data/verification"
 # Validate and load names before touching Docker.
-eval "$(python3 "$ROOT/settings.py" shell)"
+CONFIG_VARS="$(python3 "$ROOT/settings.py" shell)" || exit 1
+eval "$CONFIG_VARS"
 BACKUP=""
 CHECK=0
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -19,7 +20,7 @@ Usage: ./install.sh [--check] [BACKUP_DIRECTORY]
 No backup: install dependencies and prepare Docker services, without reconstructing.
 Backup directory: verify then restore a checkpoint into an EMPTY V12 database.
 --check: non-destructive preflight only (no setup, no writes).
-The existing archive Juno container (${JUNO}) is required.
+An existing running archive Juno container is required (name from settings.json).
 Never overwrites databases or existing checkpoint files.
 HELP
 }
@@ -164,7 +165,7 @@ COUNT="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12
 [[ "$COUNT" == 0 ]] || die "V12 database became nonempty; restore aborted"
 say "Restoring V12 checkpoint $END..."
 docker exec -i "$MONGO" mongorestore --archive --gzip \
-  --nsInclude='${DB}.*' < "$ARCHIVE"
+  --nsInclude="${DB}.*" < "$ARCHIVE"
 COLLECTIONS="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
 [[ "$COLLECTIONS" =~ ^[0-9]+$ && "$COLLECTIONS" -gt 0 ]] || die "Restore appears empty"
 mkdir -p "$OUT" "$VERIFY"
