@@ -7,6 +7,8 @@ PRODUCER="$ROOT/v12-prototype-v0.4"
 DELTA="$ROOT/v12-delta"
 OUT="$ROOT/v12_data/snapshots"
 VERIFY="$ROOT/v12_data/verification"
+# Validate and load names before touching Docker.
+eval "$(python3 "$ROOT/settings.py" shell)"
 BACKUP=""
 CHECK=0
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -17,7 +19,7 @@ Usage: ./install.sh [--check] [BACKUP_DIRECTORY]
 No backup: install dependencies and prepare Docker services, without reconstructing.
 Backup directory: verify then restore a checkpoint into an EMPTY V12 database.
 --check: non-destructive preflight only (no setup, no writes).
-The existing archive Juno container (influence-juno-mainnet) is required.
+The existing archive Juno container (${JUNO}) is required.
 Never overwrites databases or existing checkpoint files.
 HELP
 }
@@ -43,8 +45,8 @@ root=pathlib.Path(sys.argv[1])
 for path in [root/'coordinator.py',root/'v12-prototype-v0.4/controller.py']:
     ast.parse(path.read_text())
 PY
-docker container inspect influence-juno-mainnet >/dev/null 2>&1 || die "Archive Juno container missing"
-[[ "$(docker inspect -f '{{.State.Running}}' influence-juno-mainnet)" == true ]] || die "Archive Juno stopped"
+docker container inspect "$JUNO" >/dev/null 2>&1 || die "Archive Juno container missing"
+[[ "$(docker inspect -f '{{.State.Running}}' "$JUNO")" == true ]] || die "Archive Juno stopped"
 [[ ! -e "$ROOT/Stop" ]] || die "Stop file present"
 
 END=""
@@ -85,22 +87,22 @@ PY
 fi
 
 # A separate clone must not silently reuse the original worker's bind mounts.
-if docker container inspect influence-v12-worker >/dev/null 2>&1; then
-  MOUNT="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/v12/worker.js"}}{{.Source}}{{end}}{{end}}' influence-v12-worker)"
+if docker container inspect "$WORKER" >/dev/null 2>&1; then
+  MOUNT="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/v12/worker.js"}}{{.Source}}{{end}}{{end}}' ${WORKER})"
   [[ "$MOUNT" == "$PRODUCER/worker.js" ]] ||
     die "Existing worker binds a different checkout: $MOUNT"
 fi
-if docker container inspect influence-v12-mongo >/dev/null 2>&1; then
-  VOL="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/db"}}{{.Name}}{{end}}{{end}}' influence-v12-mongo)"
-  [[ "$VOL" == influence-v12-mongo-data ]] || die "Unexpected Mongo volume"
+if docker container inspect "$MONGO" >/dev/null 2>&1; then
+  VOL="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/db"}}{{.Name}}{{end}}{{end}}' ${MONGO})"
+  [[ "$VOL" == "$VOLUME" ]] || die "Unexpected Mongo volume"
   if [[ -n "$BACKUP" ]]; then
-    [[ "$(docker inspect -f '{{.State.Running}}' influence-v12-mongo)" == true ]] ||
+    [[ "$(docker inspect -f '{{.State.Running}}' ${MONGO})" == true ]] ||
       die "Existing V12 MongoDB is stopped; cannot confirm emptiness"
-    COUNT="$(docker exec influence-v12-mongo mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
+    COUNT="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
     [[ "$COUNT" == 0 ]] || die "Existing database has $COUNT collections; refusing overwrite"
   fi
 fi
-if ! docker image inspect influence-server:latest >/dev/null 2>&1; then
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   [[ -n "$BACKUP" && -f "$BACKUP/influence-server-v12.tar" &&
     -f "$BACKUP/influence-server-v12.tar.sha256" ]] ||
     die "Influence image missing. Supply backed-up Docker image and checksum."
@@ -120,35 +122,35 @@ say "Installing Python and Go tools..."
 python3 -m venv "$DELTA/.venv"
 "$DELTA/.venv/bin/python" -m pip install -r "$DELTA/requirements.txt"
 (cd "$DELTA/archive-tools" && go build -o archive-extract .)
-if ! docker image inspect influence-server:latest >/dev/null 2>&1; then
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   docker load -i "$BACKUP/influence-server-v12.tar"
-  docker image inspect influence-server:latest >/dev/null 2>&1 ||
-    die "Image archive does not contain influence-server:latest"
+  docker image inspect "$IMAGE" >/dev/null 2>&1 ||
+    die "Image archive does not contain ${IMAGE}"
 fi
 
 say "Preparing V12 Docker services..."
 "$PRODUCER/v12.sh" setup
-if ! docker container inspect influence-v12-redis >/dev/null 2>&1; then
-  docker run -d --name influence-v12-redis --restart unless-stopped \
-    --network influence-v12-net redis:7.2-alpine
+if ! docker container inspect "$REDIS" >/dev/null 2>&1; then
+  docker run -d --name "$REDIS" --restart unless-stopped \
+    --network "$NETWORK" redis:7.2-alpine
 else
-  [[ "$(docker inspect -f '{{.State.Running}}' influence-v12-redis)" == true ]] ||
-    docker start influence-v12-redis
-  docker network inspect influence-v12-net -f '{{range .Containers}}{{println .Name}}{{end}}' |
-    grep -Fxq influence-v12-redis || die "Existing Redis not on V12 network"
+  [[ "$(docker inspect -f '{{.State.Running}}' ${REDIS})" == true ]] ||
+    docker start "$REDIS"
+  docker network inspect "$NETWORK" -f '{{range .Containers}}{{println .Name}}{{end}}' |
+    grep -Fxq "$REDIS" || die "Existing Redis not on V12 network"
 fi
 
 # The delta verifier expects a dedicated Mongo endpoint on localhost:27019.
-if ! docker container inspect influence-v12-delta-mongo >/dev/null 2>&1; then
-  docker volume create influence-v12-delta-mongo-data >/dev/null
-  docker run -d --name influence-v12-delta-mongo --restart unless-stopped \
-    --network influence-v12-net -p 127.0.0.1:27019:27017 \
-    -v influence-v12-delta-mongo-data:/data/db mongo:7
+if ! docker container inspect "$DELTA_MONGO" >/dev/null 2>&1; then
+  docker volume create ${DELTA_MONGO}-data >/dev/null
+  docker run -d --name "$DELTA_MONGO" --restart unless-stopped \
+    --network ${NETWORK} -p 127.0.0.1:${DELTA_PORT}:27017 \
+    -v ${DELTA_MONGO}-data:/data/db mongo:7
 else
-  PORT="$(docker inspect -f '{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostIp}}:{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostPort}}' influence-v12-delta-mongo 2>/dev/null || true)"
-  [[ "$PORT" == 127.0.0.1:27019 ]] || die "Existing delta Mongo has wrong host port"
-  [[ "$(docker inspect -f '{{.State.Running}}' influence-v12-delta-mongo)" == true ]] ||
-    docker start influence-v12-delta-mongo
+  PORT="$(docker inspect -f '{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostIp}}:{{(index (index .HostConfig.PortBindings "27017/tcp") 0).HostPort}}' ${DELTA_MONGO} 2>/dev/null || true)"
+  [[ "$PORT" == "127.0.0.1:${DELTA_PORT}" ]] || die "Existing delta Mongo has wrong host port"
+  [[ "$(docker inspect -f '{{.State.Running}}' ${DELTA_MONGO})" == true ]] ||
+    docker start "$DELTA_MONGO"
 fi
 
 if [[ -z "$BACKUP" ]]; then
@@ -158,12 +160,12 @@ if [[ -z "$BACKUP" ]]; then
 fi
 
 # Must be empty; mongorestore does not use --drop.
-COUNT="$(docker exec influence-v12-mongo mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
+COUNT="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
 [[ "$COUNT" == 0 ]] || die "V12 database became nonempty; restore aborted"
 say "Restoring V12 checkpoint $END..."
-docker exec -i influence-v12-mongo mongorestore --archive --gzip \
-  --nsInclude='v12_reconstruction.*' < "$ARCHIVE"
-COLLECTIONS="$(docker exec influence-v12-mongo mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
+docker exec -i ${MONGO} mongorestore --archive --gzip \
+  --nsInclude='${DB}.*' < "$ARCHIVE"
+COLLECTIONS="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
 [[ "$COLLECTIONS" =~ ^[0-9]+$ && "$COLLECTIONS" -gt 0 ]] || die "Restore appears empty"
 mkdir -p "$OUT" "$VERIFY"
 cp -n "$ARCHIVE" "$OUT/" || die "Checkpoint archive copy failed"
