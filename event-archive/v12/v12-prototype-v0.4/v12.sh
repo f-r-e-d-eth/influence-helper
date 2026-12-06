@@ -3,12 +3,8 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-NETWORK=influence-v12-net
-MONGO=influence-v12-mongo
-VOLUME=influence-v12-mongo-data
-WORKER=influence-v12-worker
-JUNO=influence-juno-mainnet
-DB=v12_reconstruction
+# Deployment-specific Docker names come from settings.json.
+eval "$(python3 "$ROOT/../settings.py" shell)"
 OUT="$ROOT/../v12_data/snapshots"
 END="${V12_END:-99999}" # first test; set V12_END=599999 for all six intervals
 
@@ -58,14 +54,14 @@ setup() {
     docker create --name "$WORKER" --network "$NETWORK" --workdir /app --entrypoint sleep \
       -e NODE_ENV=production -e NODE_CONFIG_ENV=production \
       -e "ETHEREUM_PROVIDER=http://127.0.0.1:8545" \
-      -e "REDIS_URL=redis://influence-v12-redis:6379" \
+      -e "REDIS_URL=redis://$REDIS:6379" \
       -e "REDIS_DISABLE_TLS=1" \
       -e "MONGO_URL=mongodb://$MONGO:27017/$DB" \
       -e "STARKNET_RPC_PROVIDER=http://$JUNO:6060" \
       -e "V12_EXPECTED_DATABASE=$DB" \
       -v "$ROOT/worker.js:/v12/worker.js:ro" \
       -v "$ROOT/exceptions:/v12/exceptions:ro" \
-      influence-server infinity
+      "$IMAGE" infinity
 
   fi
   if [[ "$(docker inspect -f '{{.State.Running}}' "$WORKER")" != true ]]; then docker start "$WORKER"; fi
@@ -114,15 +110,15 @@ rebuild() {
   # Never change the original V8 importer or production server image.
   local generated
   generated="$(mktemp --suffix=.js)"
-  python3 - "$IMPORTER" "$generated" <<'PY_IMPORTER'
+  python3 - "$IMPORTER" "$generated" "$MONGO" "$DB" <<'PY_IMPORTER'
 from pathlib import Path
 import sys
 source=Path(sys.argv[1]).read_text()
 old_db="const DB = 'influence_mainnet_replay_v8';"
 old_uri="const URI = 'mongodb://127.0.0.1:27017/' + DB;"
 assert source.count(old_db)==1 and source.count(old_uri)==1
-source=source.replace(old_db,"const DB = 'v12_reconstruction';")
-source=source.replace(old_uri,"const URI = 'mongodb://influence-v12-mongo:27017/' + DB;")
+source=source.replace(old_db, f"const DB = '{sys.argv[4]}';")
+source=source.replace(old_uri, f"const URI = 'mongodb://{sys.argv[3]}:27017/' + DB;")
 Path(sys.argv[2]).write_text(source)
 PY_IMPORTER
   docker cp "$generated" "$WORKER:/app/bin/v12_import_asteroids.js"
@@ -183,7 +179,7 @@ Usage:
 Default: stop at block 99999 (first test).
 For six checkpoints: V12_END=599999 ./v12.sh resume
 Rebuild deliberately requires typing RESET V12. Only the V12 DB/artifacts are reset.
-The official asteroid seed and original V8 importer are required on bahn.
+The official asteroid seed and original V8 importer are included in the repository.
 HELP
   ;;
 esac
