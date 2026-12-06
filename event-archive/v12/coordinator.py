@@ -12,6 +12,7 @@ from pathlib import Path
 
 from settings import load_settings
 from chain_tip import latest_juno_block, last_verified, readiness
+from recovery_check import inspect as inspect_recovery, assess as assess_recovery, SIMULATIONS
 
 ROOT = Path(__file__).resolve().parent
 SETTINGS = load_settings()
@@ -231,6 +232,10 @@ def main():
     parser = argparse.ArgumentParser(description="V12 checkpoint coordinator")
     parser.add_argument("end", nargs="?", type=int,
                         help="Fixed last checkpoint (preserves original behavior)")
+    parser.add_argument("--recovery-check", action="store_true",
+                        help="Read-only recovery assessment; never starts reconstruction")
+    parser.add_argument("--simulate-recovery", choices=sorted(SIMULATIONS),
+                        help="Synthetic recovery scenario; requires --recovery-check")
     parser.add_argument("--follow", action="store_true",
                         help="Poll Juno and process available 100k checkpoints")
     parser.add_argument("--check", action="store_true",
@@ -242,6 +247,19 @@ def main():
     parser.add_argument("--simulate-latest", type=int,
                         help="Read-only simulated chain tip, requires --check")
     args = parser.parse_args()
+
+    if args.recovery_check:
+        if (args.follow or args.end is not None or args.check or
+                args.last_verified is not None or args.simulate_latest is not None):
+            parser.error("--recovery-check cannot be combined with processing options")
+        report = (assess_recovery(**SIMULATIONS[args.simulate_recovery])
+                  if args.simulate_recovery else inspect_recovery())
+        print(f"RECOVERY STATUS: {report['status']}", flush=True)
+        print(report["explanation"], flush=True)
+        print("No changes made. Automatic recovery is not enabled.", flush=True)
+        return
+    if args.simulate_recovery:
+        parser.error("--simulate-recovery requires --recovery-check")
 
     if args.follow:
         if args.end is not None:
