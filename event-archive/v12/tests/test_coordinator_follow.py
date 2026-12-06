@@ -3,7 +3,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import coordinator
@@ -11,7 +11,7 @@ import coordinator
 
 class FollowTests(unittest.TestCase):
     def test_check_ready_is_read_only(self):
-        with patch.object(coordinator.STOP_FILE, "is_file", return_value=False), \
+        with patch.object(coordinator, "STOP_FILE", Mock(is_file=Mock(return_value=False))), \
              patch.object(coordinator, "run_to") as run_to, \
              patch.object(coordinator, "check_disk") as disk:
             report = coordinator.follow(check_only=True,
@@ -22,7 +22,7 @@ class FollowTests(unittest.TestCase):
             disk.assert_not_called()
 
     def test_check_waiting_is_read_only(self):
-        with patch.object(coordinator.STOP_FILE, "is_file", return_value=False), \
+        with patch.object(coordinator, "STOP_FILE", Mock(is_file=Mock(return_value=False))), \
              patch.object(coordinator, "run_to") as run_to:
             report = coordinator.follow(check_only=True,
                                         simulated_last=17_999_999,
@@ -34,8 +34,7 @@ class FollowTests(unittest.TestCase):
         calls = []
         def block(end):
             calls.append(end)
-        with patch.object(coordinator.STOP_FILE, "is_file",
-                          side_effect=[False, False, False, True]), \
+        with patch.object(coordinator, "STOP_FILE", Mock(is_file=Mock(side_effect=[False, False, False, True]))), \
              patch.object(coordinator, "last_verified", return_value=17_999_999), \
              patch.object(coordinator, "latest_juno_block", return_value=19_091_334), \
              patch.object(coordinator, "check_disk"), \
@@ -44,8 +43,7 @@ class FollowTests(unittest.TestCase):
         self.assertEqual(calls, [18_099_999])
 
     def test_unavailable_rpc_retries_without_running(self):
-        with patch.object(coordinator.STOP_FILE, "is_file",
-                          side_effect=[False, False, True]), \
+        with patch.object(coordinator, "STOP_FILE", Mock(is_file=Mock(side_effect=[False, False, True]))), \
              patch.object(coordinator, "last_verified", return_value=17_999_999), \
              patch.object(coordinator, "latest_juno_block",
                           side_effect=coordinator.subprocess.TimeoutExpired("docker", 60)), \
