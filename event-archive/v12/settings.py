@@ -20,6 +20,10 @@ KEYS = {
     "influence_image": "IMAGE",
     "database": "DB",
     "disposable_database": "DISPOSABLE_DB",
+    "mongo_cache_gb": "MONGO_CACHE_GB",
+    "delta_mongo_cache_gb": "DELTA_MONGO_CACHE_GB",
+    "restore_parallel_collections": "RESTORE_PARALLEL_COLLECTIONS",
+    "restore_insertion_workers": "RESTORE_INSERTION_WORKERS",
 }
 
 
@@ -29,7 +33,13 @@ def load_settings():
         raise ValueError(f"settings.json must contain exactly: {sorted(KEYS)}")
     name_re = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")
     for key in KEYS:
-        if key == "delta_port":
+        if key in ("mongo_cache_gb", "delta_mongo_cache_gb"):
+            if type(settings[key]) is not int or not 1 <= settings[key] <= 16:
+                raise ValueError(f"{key} must be an integer between 1 and 16 GiB")
+        elif key in ("restore_parallel_collections", "restore_insertion_workers"):
+            if type(settings[key]) is not int or not 1 <= settings[key] <= 4:
+                raise ValueError(f"{key} must be an integer between 1 and 4")
+        elif key == "delta_port":
             if type(settings[key]) is not int or not 1024 <= settings[key] <= 65535:
                 raise ValueError("delta_port must be an unprivileged TCP port")
         elif not isinstance(settings[key], str) or not name_re.fullmatch(settings[key]):
