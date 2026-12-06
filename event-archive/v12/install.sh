@@ -192,9 +192,20 @@ docker exec -i "$DELTA_MONGO" mongorestore --archive --gzip \
   --numParallelCollections="$RESTORE_PARALLEL_COLLECTIONS" \
   --numInsertionWorkersPerCollection="$RESTORE_INSERTION_WORKERS" \
   < "$ARCHIVE"
+# Cache collection keyv is intentionally excluded from all delta packages.
+# Drop it ONLY inside the disposable verifier database after a successful
+# restore. This mirrors generate_v12_delta.py's EXCLUDED={"keyv"}.
+docker exec "$DELTA_MONGO" mongosh --quiet --eval '
+  const d = db.getSiblingDB("v12_disposable_regeneration");
+  if (d.getCollectionNames().includes("keyv")) {
+    if (!d.keyv.drop()) quit(1);
+  }
+  if (d.getCollectionNames().length !== 63) quit(1);
+  print("PASS: disposable verifier contains 63 persistent collections");
+' || die "Disposable verifier collection preflight failed"
 DISPOSABLE_COUNT="$(docker exec "$DELTA_MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_disposable_regeneration").getCollectionNames().length)' | tail -n 1)"
-[[ "$DISPOSABLE_COUNT" == "$COLLECTIONS" ]] ||
-  die "Disposable baseline collection count mismatch; restore incomplete"
+[[ "$DISPOSABLE_COUNT" == 63 ]] ||
+  die "Disposable verifier must contain exactly 63 persistent collections"
 
 mkdir -p "$OUT" "$VERIFY"
 cp -n "$ARCHIVE" "$OUT/" || die "Checkpoint archive copy failed"
