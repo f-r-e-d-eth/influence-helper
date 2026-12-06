@@ -33,7 +33,7 @@ setup() {
   if ! exists_network "$NETWORK"; then docker network create "$NETWORK"; fi
   if ! docker volume inspect "$VOLUME" >/dev/null 2>&1; then docker volume create "$VOLUME"; fi
   if ! exists_container "$MONGO"; then
-    docker run -d --name "$MONGO" --restart unless-stopped --network "$NETWORK" -v "$VOLUME:/data/db" mongo:7
+    docker run -d --name "$MONGO" --restart unless-stopped --network "$NETWORK" -v "$VOLUME:/data/db" mongo:7 mongod --wiredTigerCacheSizeGB "$MONGO_CACHE_GB"
   fi
   assert_dedicated_mongo
   docker network inspect "$NETWORK" -f '{{range .Containers}}{{println .Name}}{{end}}' | grep -Fxq "$MONGO" || fail 'V12 MongoDB is not on dedicated network'
