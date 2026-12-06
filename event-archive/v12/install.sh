@@ -103,6 +103,18 @@ if docker container inspect "$MONGO" >/dev/null 2>&1; then
     [[ "$COUNT" == 0 ]] || die "Existing database has $COUNT collections; refusing overwrite"
   fi
 fi
+# Restoration also needs an empty disposable verifier database; it must
+# begin at exactly the same checkpoint as the producer for the next delta.
+if [[ -n "$BACKUP" ]] && docker container inspect "$DELTA_MONGO" >/dev/null 2>&1; then
+  DELTA_VOL_MOUNT="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/db"}}{{.Name}}{{end}}{{end}}' "$DELTA_MONGO")"
+  [[ "$DELTA_VOL_MOUNT" == "$DELTA_VOLUME" ]] ||
+    die "Unexpected disposable MongoDB volume"
+  [[ "$(docker inspect -f '{{.State.Running}}' "$DELTA_MONGO")" == true ]] ||
+    die "Existing disposable MongoDB is stopped; cannot confirm emptiness"
+  DELTA_COUNT="$(docker exec "$DELTA_MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_disposable_regeneration").getCollectionNames().length)' | tail -n 1)"
+  [[ "$DELTA_COUNT" == 0 ]] ||
+    die "Disposable database contains $DELTA_COUNT collections; refusing overwrite"
+fi
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   [[ -n "$BACKUP" && -f "$BACKUP/influence-server-v12.tar" &&
     -f "$BACKUP/influence-server-v12.tar.sha256" ]] ||
@@ -163,11 +175,20 @@ fi
 # Must be empty; mongorestore does not use --drop.
 COUNT="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
 [[ "$COUNT" == 0 ]] || die "V12 database became nonempty; restore aborted"
+DELTA_COUNT="$(docker exec "$DELTA_MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_disposable_regeneration").getCollectionNames().length)' | tail -n 1)"
+[[ "$DELTA_COUNT" == 0 ]] || die "Disposable database became nonempty; restore aborted"
 say "Restoring V12 checkpoint $END..."
 docker exec -i "$MONGO" mongorestore --archive --gzip \
   --nsInclude="${DB}.*" < "$ARCHIVE"
 COLLECTIONS="$(docker exec "$MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_reconstruction").getCollectionNames().length)' | tail -n 1)"
 [[ "$COLLECTIONS" =~ ^[0-9]+$ && "$COLLECTIONS" -gt 0 ]] || die "Restore appears empty"
+say "Seeding disposable delta verifier at block $END..."
+docker exec -i "$DELTA_MONGO" mongorestore --archive --gzip \
+  --nsFrom="${DB}.*" --nsTo="${DISPOSABLE_DB}.*" < "$ARCHIVE"
+DISPOSABLE_COUNT="$(docker exec "$DELTA_MONGO" mongosh --quiet --eval 'print(db.getSiblingDB("v12_disposable_regeneration").getCollectionNames().length)' | tail -n 1)"
+[[ "$DISPOSABLE_COUNT" == "$COLLECTIONS" ]] ||
+  die "Disposable baseline collection count mismatch; restore incomplete"
+
 mkdir -p "$OUT" "$VERIFY"
 cp -n "$ARCHIVE" "$OUT/" || die "Checkpoint archive copy failed"
 cp -n "$META" "$OUT/" || die "Checkpoint metadata copy failed"
