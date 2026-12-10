@@ -76,7 +76,9 @@ setup() {
     if [[ "$worker_source" != "$ROOT/worker.js" || "$exception_source" != "$ROOT/exceptions" ]]; then
       say "Reusing worker mounts from another checkout; active worker scripts match."
     fi
-    docker network inspect "$NETWORK" -f '{{range .Containers}}{{println .Name}}{{end}}' | grep -Fxq "$WORKER" || fail 'Existing worker is not connected to dedicated network'
+    # A stopped worker is absent from the active endpoint list. Validate its
+    # configured network even when stopped, then verify connectivity after start.
+    [[ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$WORKER")" == "$NETWORK" ]] || fail 'Existing worker has a different Docker network'
   else
     docker create --name "$WORKER" --network "$NETWORK" --workdir /app --entrypoint sleep \
       -e NODE_ENV=production -e NODE_CONFIG_ENV=production \
@@ -92,6 +94,7 @@ setup() {
 
   fi
   if [[ "$(docker inspect -f '{{.State.Running}}' "$WORKER")" != true ]]; then docker start "$WORKER"; fi
+  docker network inspect "$NETWORK" -f '{{range .Containers}}{{println .Name}}{{end}}' | grep -Fxq "$WORKER" || fail 'Worker is not connected to dedicated network after start'
   docker exec "$MONGO" mongosh --quiet --eval 'const r=db.adminCommand({ping:1}); if(r.ok!==1) quit(1)'
   say 'V12 infrastructure ready. No block retrieval performed.'
 }
