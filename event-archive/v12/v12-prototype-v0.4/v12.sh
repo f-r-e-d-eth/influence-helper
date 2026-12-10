@@ -49,8 +49,33 @@ setup() {
     docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$WORKER" | grep -Fxq "REDIS_URL=redis://$REDIS:6379" || fail 'Existing worker has a different Redis URL; inspect before proceeding'
     docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$WORKER" | grep -Fxq 'NODE_CONFIG_ENV=production' || fail 'Existing worker is not on production config'
     docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$WORKER" | grep -Fxq "STARKNET_RPC_PROVIDER=http://$JUNO:6060" || fail 'Existing worker has a different RPC URL'
-    docker inspect -f '{{range .Mounts}}{{if eq .Destination "/v12/worker.js"}}{{.Source}}{{end}}{{end}}' "$WORKER" | grep -Fxq "$ROOT/worker.js" || fail 'Existing worker mounts another worker.js'
-    docker inspect -f '{{range .Mounts}}{{if eq .Destination "/v12/exceptions"}}{{.Source}}{{end}}{{end}}' "$WORKER" | grep -Fxq "$ROOT/exceptions" || fail 'Existing worker has incorrect exceptions mount'
+    # A worker created by another checkout may still be safe to reuse.
+    # Require the mounted script bytes and every active exception file to match.
+    # Files in either tree must be real regular files, not symlinks.
+    local worker_source exception_source
+    worker_source="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/v12/worker.js"}}{{.Source}}{{end}}{{end}}' "$WORKER")"
+    exception_source="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/v12/exceptions"}}{{.Source}}{{end}}{{end}}' "$WORKER")"
+    [[ -n "$worker_source" && -f "$worker_source" && ! -L "$worker_source" ]] || fail 'Worker script mount is missing or unsafe'
+    [[ -f "$ROOT/worker.js" && ! -L "$ROOT/worker.js" ]] || fail 'Expected worker script is missing or unsafe'
+    cmp -s -- "$worker_source" "$ROOT/worker.js" || fail 'Existing worker script differs from current checkout'
+    [[ -n "$exception_source" && -d "$exception_source" && ! -L "$exception_source" ]] || fail 'Worker exceptions mount is missing or unsafe'
+    [[ -d "$ROOT/exceptions" && ! -L "$ROOT/exceptions" ]] || fail 'Expected exceptions directory is missing or unsafe'
+    # Compare only active JS files: historical .backup/.before-* copies do
+    # not affect the worker and can remain in the original installation.
+    local expected_file installed_file
+    for expected_file in "$ROOT"/exceptions/*.js; do
+      [[ -f "$expected_file" && ! -L "$expected_file" ]] || fail 'Expected exception script missing or unsafe'
+      installed_file="$exception_source/${expected_file##*/}"
+      [[ -f "$installed_file" && ! -L "$installed_file" ]] || fail 'Worker exception script missing or unsafe'
+      cmp -s -- "$expected_file" "$installed_file" || fail "Worker exception script differs: ${expected_file##*/}"
+    done
+    for installed_file in "$exception_source"/*.js; do
+      [[ -f "$installed_file" && ! -L "$installed_file" ]] || fail 'Unexpected or unsafe worker exception script'
+      [[ -f "$ROOT/exceptions/${installed_file##*/}" ]] || fail "Unexpected worker exception script: ${installed_file##*/}"
+    done
+    if [[ "$worker_source" != "$ROOT/worker.js" || "$exception_source" != "$ROOT/exceptions" ]]; then
+      say "Reusing worker mounts from another checkout; active worker scripts match."
+    fi
     docker network inspect "$NETWORK" -f '{{range .Containers}}{{println .Name}}{{end}}' | grep -Fxq "$WORKER" || fail 'Existing worker is not connected to dedicated network'
   else
     docker create --name "$WORKER" --network "$NETWORK" --workdir /app --entrypoint sleep \
